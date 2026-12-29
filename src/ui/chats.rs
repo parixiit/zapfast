@@ -878,13 +878,9 @@ fn filter_chips(app: &mut App, ui: &mut egui::Ui) {
             ui.add_space(4.0);
         })
     });
-    // Chips cut off at the edge fade into the panel, which says the row
-    // scrolls on.
-    // A translucent sidebar would show the fade as a band; the chips are
-    // only cut there.
-    if !palette.vibrant() {
-        widgets::fade_hidden_chips(ui, &output, rtl, palette.panel);
-    }
+    // Chips cut off at the edge scroll cleanly without a fade band hiding
+    // chip borders.
+    let _ = (&output, rtl);
     labels::chip_row(app, ui, &palette);
 }
 

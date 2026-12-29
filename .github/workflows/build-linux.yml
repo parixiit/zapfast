@@ -1,6 +1,8 @@
 name: Build Linux binary
 
 on:
+  push:
+    branches: [test/all-three]
   workflow_dispatch:
 
 jobs:

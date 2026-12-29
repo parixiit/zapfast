@@ -8350,7 +8350,7 @@ impl App {
             .chats
             .iter()
             .find(|c| c.id == jid)
-            .map(|c| c.title.clone())
+            .map(|c| c.name.clone())
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| {
                 jid.split_once('@')

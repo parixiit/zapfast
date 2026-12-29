@@ -1,0 +1,24 @@
+name: Build Linux binary
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install GUI build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev libasound2-dev libpipewire-0.3-dev clang libclang-dev cmake perl
+      - name: Build release binary
+        run: cargo build --release --locked
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: zapfast-linux-x86_64
+          path: target/release/zapfast

@@ -913,6 +913,11 @@ fn actions(app: &mut App, ui: &mut egui::Ui, shown: &Shown, mine: bool, editable
             crate::i18n::gettext(locale, "Copy number").into_owned(),
             vec![Action::CopyText(format!("+{phone}"))],
         ));
+        buttons.push((
+            Icon::Tag,
+            crate::i18n::gettext(locale, "Catalogue").into_owned(),
+            vec![Action::OpenUrl(format!("https://wa.me/c/{phone}"))],
+        ));
     }
     if shown.has_chat {
         buttons.push(if shown.muted {

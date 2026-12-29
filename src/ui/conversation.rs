@@ -920,6 +920,33 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                         }
                     }
                     let searching = app.chat_search_open;
+                    if !folded
+                        && chat.kind == ChatKind::Direct
+                        && let Some(phone) = chat.id.split_once('@').map(|(user, _)| user)
+                        && phone.bytes().all(|b| b.is_ascii_digit())
+                        && !phone.is_empty()
+                    {
+                        let tip = crate::i18n::gettext(app.locale, "Catalogue");
+                        if palette.vibrant() {
+                            ui.add_space(BUTTON_GAP);
+                        }
+                        let cat_glass = ui.painter().add(egui::Shape::Noop);
+                        let cat = theme::icon_button(
+                            ui,
+                            Icon::Tag,
+                            18.0,
+                            palette.secondary,
+                            palette.text,
+                            &tip,
+                        );
+                        if palette.vibrant() {
+                            ui.painter().set(cat_glass, glass_button(&palette, cat.rect));
+                        }
+                        if cat.clicked() {
+                            app.actions
+                                .push(Action::OpenUrl(format!("https://wa.me/c/{phone}")));
+                        }
+                    }
                     if !folded {
                         let tip = format!(
                             "{} ({})",

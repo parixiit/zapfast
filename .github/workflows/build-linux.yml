@@ -2,7 +2,7 @@ name: Build Linux binary
 
 on:
   push:
-    branches: [test/all-three]
+    branches: [test/all-three, feat/business-catalogue]
   workflow_dispatch:
 
 jobs:

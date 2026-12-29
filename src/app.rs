@@ -10541,6 +10541,8 @@ impl App {
                     }
                 } else if let Some(code) = crate::safety::group_invite_code(&url) {
                     self.preview_group_invite(crate::model::InviteTarget::Link(code));
+                } else if let Some(phone) = crate::target::parse_catalogue(&url) {
+                    self.open_catalogue(format!("{phone}@s.whatsapp.net"));
                 } else if let Some(url) = crate::safety::external_url(&url) {
                     ctx.open_url(egui::OpenUrl::new_tab(url));
                 } else {

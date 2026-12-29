@@ -921,7 +921,7 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                     }
                     let searching = app.chat_search_open;
                     if !folded
-                        && chat.kind == ChatKind::Direct
+                        && chat.kind == crate::model::ChatKind::Direct
                         && let Some(phone) = chat.id.split_once('@').map(|(user, _)| user)
                         && phone.bytes().all(|b| b.is_ascii_digit())
                         && !phone.is_empty()

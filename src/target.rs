@@ -105,6 +105,42 @@ pub fn parse_link(text: &str) -> Option<Request> {
     .flatten()
 }
 
+/// Reads `text` as a WhatsApp Business catalogue link (`wa.me/c/<phone>` or
+/// `www.wa.me/c/<phone>`, with or without scheme).
+///
+/// Returns the business JID (`<digits>@s.whatsapp.net`) when the link names
+/// a valid catalogue target.
+pub fn parse_catalogue(target: &str) -> Option<String> {
+    let trimmed = target.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (head, _) = split_query(trimmed);
+    let path = if let Some((host, path)) = http_host_path(head) {
+        if !matches!(host.to_ascii_lowercase().as_str(), "wa.me" | "www.wa.me") {
+            return None;
+        }
+        path
+    } else {
+        let lower = head.to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix("www.wa.me/") {
+            &head[head.len() - rest.len()..]
+        } else if let Some(rest) = lower.strip_prefix("wa.me/") {
+            &head[head.len() - rest.len()..]
+        } else {
+            return None;
+        }
+    };
+    let path = path.trim_matches('/');
+    let rest = path
+        .strip_prefix("c/")
+        .or_else(|| path.strip_prefix("C/"))?;
+    // Ignore anything after a second slash (e.g. a malformed suffix) by
+    // refusing it via `number_in`, keeping matching strict.
+    let digits = number_in(rest)?;
+    Some(format!("{digits}@{PHONE_SERVER}"))
+}
+
 /// The number `target` names, read where its own shape keeps it.
 ///
 /// The shape decides where to look: a `wa.me` link keeps its number in the
@@ -571,5 +607,30 @@ mod tests {
             request.display_name().starts_with('+'),
             "a number reads as one"
         );
+    }
+
+    #[test]
+    fn a_catalogue_link_names_the_business_jid() {
+        for link in [
+            "https://wa.me/c/20123456789",
+            "http://wa.me/c/20123456789",
+            "https://www.wa.me/c/20123456789",
+            "https://www.wa.me/c/20123456789/",
+            "wa.me/c/20123456789",
+            "www.wa.me/c/20123456789",
+            "HTTPS://WA.ME/C/20123456789?utm=1#top",
+        ] {
+            assert_eq!(parse_catalogue(link).as_deref(), Some(CHAT), "{link}");
+        }
+        for not_catalogue in [
+            "",
+            "https://wa.me/20123456789",
+            "https://wa.me/c/",
+            "https://wa.me/c/123",
+            "https://example.com/c/20123456789",
+            "https://wa.me/c/20123456789/extra",
+        ] {
+            assert_eq!(parse_catalogue(not_catalogue), None, "{not_catalogue}");
+        }
     }
 }

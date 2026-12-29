@@ -646,6 +646,8 @@ pub struct App {
     pub accounts: Vec<Account>,
     pub active: usize,
     pub adding_account: bool,
+    /// Open WhatsApp Business catalogue overlay, if any.
+    pub catalogue: Option<crate::ui::catalogue::CatalogueState>,
     /// The account on screen when "Add account" was chosen, for Cancel.
     account_before_adding: Option<AccountId>,
     /// Whether the account switcher under our own avatar is open.
@@ -2003,6 +2005,7 @@ impl App {
             accounts,
             active,
             adding_account: false,
+            catalogue: None,
             account_before_adding: None,
             account_menu: false,
             link_history: HashSet::new(),
@@ -5038,6 +5041,21 @@ impl App {
                     if stats.is_some() {
                         self.storage_stats = stats;
                     }
+                }
+            }
+            Event::CatalogLoaded {
+                jid,
+                products,
+                after_cursor,
+                error,
+            } => {
+                if let Some(state) = self.catalogue.as_mut()
+                    && state.jid == jid
+                {
+                    state.loading = false;
+                    state.after_cursor = after_cursor;
+                    state.error = error;
+                    state.products.extend(products);
                 }
             }
             Event::Blocklist { state, error } => {
@@ -8327,7 +8345,28 @@ impl App {
     }
 
     /// Opens an eligible chat, parking the previous draft and restoring this chat's composer.
-    fn open_chat(&mut self, id: ChatId) {
+    pub fn open_catalogue(&mut self, jid: String) {
+        let display_name = self
+            .chats
+            .get(&jid)
+            .map(|c| c.title.clone())
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| {
+                jid.split_once('@')
+                    .map(|(user, _)| crate::util::phone(user))
+                    .unwrap_or_else(|| jid.clone())
+            });
+        self.catalogue = Some(crate::ui::catalogue::CatalogueState::open(
+            jid.clone(),
+            display_name,
+        ));
+        self.backend.send(crate::backend::Command::FetchCatalog {
+            jid,
+            after: None,
+        });
+    }
+
+    pub(crate) fn open_chat(&mut self, id: ChatId) {
         // Community parent containers are browsed in Communities, not opened as conversations.
         if self
             .chat(&id)

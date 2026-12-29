@@ -5,6 +5,7 @@ mod attachment_preview;
 mod blocking;
 pub mod call;
 pub mod calls;
+pub mod catalogue;
 mod chat_export;
 pub mod chats;
 pub mod communities;
@@ -113,6 +114,30 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             accounts::corner(app, ctx);
         }
         dialogs::show(app, ctx);
+    if let Some(action) = app
+        .catalogue
+        .as_mut()
+        .and_then(|state| catalogue::show(ctx, state))
+    {
+        match action {
+            catalogue::CatalogueAction::Close => {
+                app.catalogue = None;
+            }
+            catalogue::CatalogueAction::MessageBusiness(jid) => {
+                app.catalogue = None;
+                app.open_chat(jid);
+            }
+            catalogue::CatalogueAction::LoadMore { jid, after } => {
+                app.backend.send(crate::backend::Command::FetchCatalog {
+                    jid,
+                    after: Some(after),
+                });
+            }
+            catalogue::CatalogueAction::OpenUrl(url) => {
+                let _ = open::that_detached(&url);
+            }
+        }
+    }
         overlay::finish(ctx);
         update::show(app, ctx);
         toasts(app, ctx);
@@ -140,6 +165,30 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     update::show(app, ctx);
     picker::show(app, ctx);
     dialogs::show(app, ctx);
+    if let Some(action) = app
+        .catalogue
+        .as_mut()
+        .and_then(|state| catalogue::show(ctx, state))
+    {
+        match action {
+            catalogue::CatalogueAction::Close => {
+                app.catalogue = None;
+            }
+            catalogue::CatalogueAction::MessageBusiness(jid) => {
+                app.catalogue = None;
+                app.open_chat(jid);
+            }
+            catalogue::CatalogueAction::LoadMore { jid, after } => {
+                app.backend.send(crate::backend::Command::FetchCatalog {
+                    jid,
+                    after: Some(after),
+                });
+            }
+            catalogue::CatalogueAction::OpenUrl(url) => {
+                let _ = open::that_detached(&url);
+            }
+        }
+    }
     image_preview::show(app, ctx);
     image_preview::show_sticker(app, ctx);
     call::show(app, ctx);

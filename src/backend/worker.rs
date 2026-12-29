@@ -10451,6 +10451,98 @@ impl Worker {
                     waker.wake();
                 });
             }
+            Command::FetchCatalog { jid, after } => {
+                let events = self.events.clone();
+                let waker = self.waker.clone();
+                let (Some(client), Some(parsed_jid)) = (self.client.clone(), Self::jid_of(&jid))
+                else {
+                    let _ = events.send(Event::CatalogLoaded {
+                        jid,
+                        products: Vec::new(),
+                        after_cursor: None,
+                        error: Some("Not connected to WhatsApp.".to_owned()),
+                    });
+                    waker.wake();
+                    return;
+                };
+                tokio::spawn(async move {
+                    let mut options =
+                        whatsapp_rust::features::business::CatalogOptions::default()
+                            .with_limit(20)
+                            .with_image_dimensions(300, 300);
+                    if let Some(cursor) = after.filter(|c| !c.is_empty()) {
+                        options = options.with_after(cursor);
+                    }
+                    let token = std::env::var("ZAPFAST_CATALOG_TOKEN")
+                        .ok()
+                        .filter(|t| !t.trim().is_empty());
+                    let biz = client.business();
+                    let biz = match token.as_deref() {
+                        Some(tok) => biz.with_catalog_visitor_token(tok),
+                        None => biz,
+                    };
+                    match biz.get_catalog(&parsed_jid, &options).await {
+                        Ok(catalog) => {
+                            let products = catalog
+                                .products
+                                .into_iter()
+                                .map(|p| {
+                                    let image_url = p
+                                        .images
+                                        .first()
+                                        .and_then(|img| {
+                                            img.request_image_url
+                                                .clone()
+                                                .or_else(|| img.original_image_url.clone())
+                                        });
+                                    let (price_amount_1000, currency) = p
+                                        .sale_price
+                                        .as_ref()
+                                        .map(|s| &s.price)
+                                        .or(p.price.as_ref())
+                                        .map(|price| (Some(price.amount_1000), price.currency.clone()))
+                                        .unwrap_or((None, None));
+                                    let availability = p.availability.map(|a| format!("{a:?}"));
+                                    crate::model::CatalogProduct {
+                                        id: p.id,
+                                        name: p.name.unwrap_or_else(|| "Untitled product".to_owned()),
+                                        description: p.description,
+                                        price_amount_1000,
+                                        currency,
+                                        availability,
+                                        url: p.url.or(p.shimmed_url),
+                                        image_url,
+                                    }
+                                })
+                                .collect();
+                            let _ = events.send(Event::CatalogLoaded {
+                                jid,
+                                products,
+                                after_cursor: catalog.after_cursor,
+                                error: None,
+                            });
+                        }
+                        Err(err) => {
+                            let message = if matches!(
+                                err,
+                                whatsapp_rust::features::business::BusinessError::CatalogVisitorTokenRequired
+                            ) {
+                                "Viewing another business's catalogue requires a WhatsApp catalog visitor token (set ZAPFAST_CATALOG_TOKEN)."
+                                    .to_owned()
+                            } else {
+                                format!("{err}")
+                            };
+                            let _ = events.send(Event::CatalogLoaded {
+                                jid,
+                                products: Vec::new(),
+                                after_cursor: None,
+                                error: Some(message),
+                            });
+                        }
+                    }
+                    waker.wake();
+                });
+            }
             Command::CheckForUpdates => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();

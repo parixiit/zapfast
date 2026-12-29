@@ -4816,6 +4816,40 @@ pub enum Action {
     ClearPending,
 }
 
+/// A single item from a WhatsApp Business catalogue.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CatalogProduct {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    /// Thousandths of one currency unit (e.g. `1_990` is 1.99).
+    pub price_amount_1000: Option<i64>,
+    pub currency: Option<String>,
+    pub availability: Option<String>,
+    pub url: Option<String>,
+    pub image_url: Option<String>,
+}
+
+impl CatalogProduct {
+    /// Formats the price as a human-readable string (e.g. `USD 19.99`).
+    pub fn formatted_price(&self) -> Option<String> {
+        let amount = self.price_amount_1000?;
+        let sign = if amount < 0 { "-" } else { "" };
+        let abs = amount.unsigned_abs();
+        let whole = abs / 1000;
+        let frac = (abs % 1000) / 10;
+        let value = if frac == 0 {
+            format!("{sign}{whole}")
+        } else {
+            format!("{sign}{whole}.{frac:02}")
+        };
+        Some(match self.currency.as_deref() {
+            Some(cur) if !cur.is_empty() => format!("{cur} {value}"),
+            _ => value,
+        })
+    }
+}
+
 #[cfg(test)]
 mod storage_tests {
     use super::StorageStats;

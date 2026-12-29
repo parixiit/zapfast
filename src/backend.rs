@@ -1501,10 +1501,22 @@ pub enum Command {
         prepared: Box<crate::updates::Prepared>,
         arguments: Vec<String>,
     },
+    /// Fetches a page of a WhatsApp Business catalogue.
+    FetchCatalog {
+        jid: String,
+        after: Option<String>,
+    },
 }
 
 #[derive(Debug)]
 pub enum Event {
+    /// Result of fetching a WhatsApp Business catalogue page.
+    CatalogLoaded {
+        jid: String,
+        products: Vec<crate::model::CatalogProduct>,
+        after_cursor: Option<String>,
+        error: Option<String>,
+    },
     Blocklist {
         state: crate::blocking::Blocklist,
         error: Option<crate::blocking::Failure>,

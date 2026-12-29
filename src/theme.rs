@@ -63,6 +63,18 @@ pub struct Palette {
     /// Unset, it follows `accent`; read it through [`Palette::focus`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus: Option<Color32>,
+    /// Colour for hovered links. Unset, it follows `accent_hover`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_hover: Option<Color32>,
+    /// Background fill for active filter chips. Unset, it follows `accent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chip_active: Option<Color32>,
+    /// Text colour on active filter chips. Unset, it follows `on_accent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chip_active_text: Option<Color32>,
+    /// Outline colour for message bubbles. Unset, it follows `outline`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bubble_outline: Option<Color32>,
     /// How message bubbles are shaped. Neither palette files nor the copy
     /// of a palette cached in settings can set it, so custom themes keep
     /// WhatsApp's: only the built-in Messages palettes choose another.
@@ -110,6 +122,10 @@ impl Palette {
             link: Color32::from_rgb(0x53, 0xbd, 0xeb),
             read: Color32::from_rgb(0x53, 0xbd, 0xeb),
             focus: None,
+            link_hover: None,
+            chip_active: None,
+            chip_active_text: None,
+            bubble_outline: None,
             bubbles: BubbleStyle::WhatsApp,
         }
     }
@@ -145,6 +161,10 @@ impl Palette {
             link: Color32::from_rgb(0x64, 0xd2, 0xff),
             read: Color32::from_rgb(0x64, 0xd2, 0xff),
             focus: None,
+            link_hover: None,
+            chip_active: None,
+            chip_active_text: None,
+            bubble_outline: None,
             bubbles: BubbleStyle::Messages,
         }
     }
@@ -178,6 +198,10 @@ impl Palette {
             link: Color32::from_rgb(0x00, 0x66, 0xcc),
             read: Color32::from_rgb(0x00, 0x66, 0xcc),
             focus: None,
+            link_hover: None,
+            chip_active: None,
+            chip_active_text: None,
+            bubble_outline: None,
             bubbles: BubbleStyle::Messages,
         }
     }
@@ -212,6 +236,10 @@ impl Palette {
             // The lighter blue vanished on the green outgoing bubble.
             read: Color32::from_rgb(0x02, 0x7e, 0xb5),
             focus: None,
+            link_hover: None,
+            chip_active: None,
+            chip_active_text: None,
+            bubble_outline: None,
             bubbles: BubbleStyle::WhatsApp,
         }
     }
@@ -321,6 +349,26 @@ impl Palette {
     /// The colour of focus outlines: the theme's `focus`, or its accent.
     pub fn focus(&self) -> Color32 {
         self.focus.unwrap_or(self.accent)
+    }
+
+    /// The colour of hovered links: the theme's `link_hover`, or `accent_hover`.
+    pub fn link_hover(&self) -> Color32 {
+        self.link_hover.unwrap_or(self.accent_hover)
+    }
+
+    /// The fill of active filter chips: the theme's `chip_active`, or `accent`.
+    pub fn chip_active(&self) -> Color32 {
+        self.chip_active.unwrap_or(self.accent)
+    }
+
+    /// The text on active filter chips: the theme's `chip_active_text`, or `on_accent`.
+    pub fn chip_active_text(&self) -> Color32 {
+        self.chip_active_text.unwrap_or(self.on_accent)
+    }
+
+    /// The outline around message bubbles: the theme's `bubble_outline`, or `outline`.
+    pub fn bubble_outline(&self) -> Color32 {
+        self.bubble_outline.unwrap_or(self.outline)
     }
 
     /// The ring around a focused control filled with `fill`. On an accent
@@ -498,7 +546,11 @@ impl fastframe_theme::Palette for Palette {
             "bubble_out" => self.bubble_out = color,
             "link" => self.link = color,
             "read" => self.read = color,
-            "focus" => self.focus = Some(color),
+            "focus" | "focus_ring" => self.focus = Some(color),
+            "link_hover" => self.link_hover = Some(color),
+            "chip_active" => self.chip_active = Some(color),
+            "chip_active_text" => self.chip_active_text = Some(color),
+            "bubble_outline" => self.bubble_outline = Some(color),
             _ => return false,
         }
         true
@@ -782,13 +834,119 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
 /// platform's font (Settings, Appearance, Font).
 static INTER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Currently active custom font file (filename and raw `.ttf`/`.otf` bytes).
+static CUSTOM_FONT: std::sync::Mutex<Option<(String, std::sync::Arc<Vec<u8>>)>> =
+    std::sync::Mutex::new(None);
+
+/// Maximum accepted custom font file size (50 MiB).
+const MAX_CUSTOM_FONT_BYTES: u64 = 50 * 1024 * 1024;
+
+/// Directory where user-imported custom fonts are stored.
+pub fn fonts_dir(config_dir: &std::path::Path) -> std::path::PathBuf {
+    config_dir.join("fonts")
+}
+
+/// Returns `true` when `filename` is a plain `.ttf` or `.otf` filename with no path separators.
+fn is_valid_font_filename(filename: &str) -> bool {
+    let path = std::path::Path::new(filename);
+    let mut components = path.components();
+    matches!(
+        (components.next(), components.next()),
+        (Some(std::path::Component::Normal(_)), None)
+    ) && !filename.starts_with('.')
+        && path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("ttf") || ext.eq_ignore_ascii_case("otf"))
+}
+
+/// Returns `true` when `bytes` start with a recognized TrueType or OpenType SFNT header.
+pub fn is_valid_font_bytes(bytes: &[u8]) -> bool {
+    bytes.len() >= 12
+        && matches!(
+            &bytes[..4],
+            [0x00, 0x01, 0x00, 0x00] | b"OTTO" | b"true" | b"typ1"
+        )
+}
+
+/// Lists valid `.ttf` / `.otf` filenames found in `<config_dir>/fonts/`, sorted alphabetically.
+pub fn list_custom_fonts(config_dir: &std::path::Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(fonts_dir(config_dir)) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.file_type().is_ok_and(|ft| ft.is_file()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| is_valid_font_filename(name))
+        .collect();
+    names.sort();
+    names
+}
+
+/// Loads and validates a custom font file from `<config_dir>/fonts/<filename>`.
+/// Returns `None` if the filename is unsafe, the file is missing/too large, or it is not a valid TTF/OTF.
+pub fn load_custom_font_bytes(config_dir: &std::path::Path, filename: &str) -> Option<Vec<u8>> {
+    if !is_valid_font_filename(filename) {
+        return None;
+    }
+    let path = fonts_dir(config_dir).join(filename);
+    let meta = std::fs::metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_CUSTOM_FONT_BYTES {
+        return None;
+    }
+    let bytes = std::fs::read(&path).ok()?;
+    is_valid_font_bytes(&bytes).then_some(bytes)
+}
+
+/// Copies a picked `.ttf`/`.otf` file into `<config_dir>/fonts/` after validating it.
+/// Returns `(filename, bytes)` on success.
+pub fn import_custom_font(
+    config_dir: &std::path::Path,
+    source: &std::path::Path,
+) -> Option<(String, Vec<u8>)> {
+    let filename = source.file_name()?.to_str()?.to_owned();
+    if !is_valid_font_filename(&filename) {
+        return None;
+    }
+    let meta = std::fs::metadata(source).ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_CUSTOM_FONT_BYTES {
+        return None;
+    }
+    let bytes = std::fs::read(source).ok()?;
+    if !is_valid_font_bytes(&bytes) {
+        return None;
+    }
+    let dir = fonts_dir(config_dir);
+    std::fs::create_dir_all(&dir).ok()?;
+    std::fs::write(dir.join(&filename), &bytes).ok()?;
+    Some((filename, bytes))
+}
+
 /// Chooses the interface's typeface and installs it. Call it before
 /// [`install`] with the saved choice, and again when the choice changes.
 pub fn set_font(ctx: &egui::Context, font: crate::settings::FontChoice) {
+    let cleared_custom = CUSTOM_FONT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+        .is_some();
     let inter = font == crate::settings::FontChoice::Inter;
-    if INTER.swap(inter, std::sync::atomic::Ordering::AcqRel) != inter {
+    let changed = INTER.swap(inter, std::sync::atomic::Ordering::AcqRel) != inter;
+    if changed || cleared_custom {
         install_fonts(ctx);
     }
+}
+
+/// Installs a custom `.ttf` / `.otf` font as the primary interface font,
+/// keeping all bundled/system fallback fonts behind it.
+pub fn set_custom_font(ctx: &egui::Context, name: &str, bytes: Vec<u8>) {
+    let mut slot = CUSTOM_FONT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    *slot = Some((name.to_owned(), std::sync::Arc::new(bytes)));
+    drop(slot);
+    install_fonts(ctx);
 }
 
 /// Whether Inter is the chosen typeface.
@@ -816,6 +974,29 @@ fn install_fonts(ctx: &egui::Context) {
     let mut fonts = fastframe_fonts::FontSetup::default()
         .primary(primary)
         .definitions();
+    if let Some((_, bytes)) = CUSTOM_FONT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+        .cloned()
+    {
+        const KEY: &str = "zapfast-custom-font";
+        fonts
+            .font_data
+            .insert(KEY.to_owned(), std::sync::Arc::new(egui::FontData::from_owned((*bytes).clone())));
+        for weight in fastframe_fonts::Weight::ALL {
+            fonts
+                .families
+                .entry(weight.family())
+                .or_default()
+                .insert(0, KEY.to_owned());
+        }
+        fonts
+            .families
+            .entry(egui::FontFamily::Proportional)
+            .or_default()
+            .insert(0, KEY.to_owned());
+    }
     add_tabular(&mut fonts);
     text_rendering().apply_to(&mut fonts);
     ctx.set_fonts(fonts);
@@ -1946,6 +2127,11 @@ mod tests {
             "link",
             "read",
             "focus",
+            "focus_ring",
+            "link_hover",
+            "chip_active",
+            "chip_active_text",
+            "bubble_outline",
         ] {
             let mut palette = Palette::dark();
             assert!(
@@ -1982,6 +2168,65 @@ mod tests {
         let round_trip: Palette =
             serde_json::from_value(serde_json::to_value(own).unwrap()).unwrap();
         assert_eq!(round_trip.focus(), own.focus());
+    }
+
+    /// Optional granular theme keys fall back to their shared base tokens
+    /// when omitted, stay omitted when serializing defaults, and round-trip
+    /// when explicitly set (including the `focus_ring` alias for `focus`).
+    #[test]
+    fn granular_theme_keys_fall_back_and_round_trip() {
+        let base: Palette = fastframe_theme::parse_palette(
+            r##"{"colors":{"accent":"#203040","accent_hover":"#304050","on_accent":"#f0f1f2","outline":"#112233"}}"##,
+        )
+        .unwrap();
+        assert_eq!(base.focus(), Color32::from_rgb(0x20, 0x30, 0x40));
+        assert_eq!(base.link, Color32::from_rgb(0x20, 0x30, 0x40));
+        assert_eq!(base.link_hover(), Color32::from_rgb(0x30, 0x40, 0x50));
+        assert_eq!(base.chip_active(), Color32::from_rgb(0x20, 0x30, 0x40));
+        assert_eq!(base.chip_active_text(), Color32::from_rgb(0xf0, 0xf1, 0xf2));
+        assert_eq!(base.bubble_outline(), Color32::from_rgb(0x11, 0x22, 0x33));
+
+        let stored = serde_json::to_value(Palette::dark()).unwrap();
+        for key in [
+            "focus",
+            "link_hover",
+            "chip_active",
+            "chip_active_text",
+            "bubble_outline",
+        ] {
+            assert!(stored.get(key).is_none(), "{key} should be omitted when None");
+        }
+
+        let custom: Palette = fastframe_theme::parse_palette(
+            r##"{"colors":{
+                "accent":"#203040",
+                "accent_hover":"#304050",
+                "on_accent":"#f0f1f2",
+                "outline":"#112233",
+                "focus_ring":"#aa1122",
+                "link":"#bb2233",
+                "link_hover":"#cc3344",
+                "chip_active":"#dd4455",
+                "chip_active_text":"#ee5566",
+                "bubble_outline":"#ff6677"
+            }}"##,
+        )
+        .unwrap();
+        assert_eq!(custom.focus(), Color32::from_rgb(0xaa, 0x11, 0x22));
+        assert_eq!(custom.link, Color32::from_rgb(0xbb, 0x22, 0x33));
+        assert_eq!(custom.link_hover(), Color32::from_rgb(0xcc, 0x33, 0x44));
+        assert_eq!(custom.chip_active(), Color32::from_rgb(0xdd, 0x44, 0x55));
+        assert_eq!(custom.chip_active_text(), Color32::from_rgb(0xee, 0x55, 0x66));
+        assert_eq!(custom.bubble_outline(), Color32::from_rgb(0xff, 0x66, 0x77));
+
+        let round_trip: Palette =
+            serde_json::from_value(serde_json::to_value(custom).unwrap()).unwrap();
+        assert_eq!(round_trip.focus(), custom.focus());
+        assert_eq!(round_trip.link, custom.link);
+        assert_eq!(round_trip.link_hover(), custom.link_hover());
+        assert_eq!(round_trip.chip_active(), custom.chip_active());
+        assert_eq!(round_trip.chip_active_text(), custom.chip_active_text());
+        assert_eq!(round_trip.bubble_outline(), custom.bubble_outline());
     }
 
     /// ZapFast's Omarchy template adds the chat colours to the base ones and

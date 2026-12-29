@@ -10467,7 +10467,7 @@ impl Worker {
                 };
                 tokio::spawn(async move {
                     let mut options =
-                        whatsapp_rust::features::business::CatalogOptions::default()
+                        whatsapp_rust::features::CatalogOptions::default()
                             .with_limit(20)
                             .with_image_dimensions(300, 300);
                     if let Some(cursor) = after.filter(|c| !c.is_empty()) {
@@ -10525,7 +10525,7 @@ impl Worker {
                         Err(err) => {
                             let message = if matches!(
                                 err,
-                                whatsapp_rust::features::business::BusinessError::CatalogVisitorTokenRequired
+                                whatsapp_rust::features::BusinessError::CatalogVisitorTokenRequired
                             ) {
                                 "Viewing another business's catalogue requires a WhatsApp catalog visitor token (set ZAPFAST_CATALOG_TOKEN)."
                                     .to_owned()

@@ -8348,7 +8348,8 @@ impl App {
     pub fn open_catalogue(&mut self, jid: String) {
         let display_name = self
             .chats
-            .get(&jid)
+            .iter()
+            .find(|c| c.id == jid)
             .map(|c| c.title.clone())
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| {
